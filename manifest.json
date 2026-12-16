@@ -1,0 +1,17 @@
+{
+  "name": "のがみん ALCHEMY VI",
+  "short_name": "のがみんVI",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070614",
+  "theme_color": "#070614",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
