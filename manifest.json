@@ -1,7 +1,10 @@
 {
+  "id": "./index.html",
   "name": "のがみん ALCHEMY VI",
   "short_name": "のがみんVI",
+  "description": "のがみん ALCHEMY VI - 魔導錬成・釣り・バトル・3ヘッド音響デッキ",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#070614",
@@ -11,7 +14,13 @@
       "src": "./icon.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

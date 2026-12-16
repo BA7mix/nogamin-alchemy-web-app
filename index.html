@@ -66,17 +66,24 @@
       });
     }).catch(function(){ return false; });
   }
+  function insertAfterHead(srcHtml, addStr){
+    var idx = srcHtml.indexOf('<head>');
+    if (idx < 0) return addStr + srcHtml;
+    return srcHtml.slice(0, idx + 6) + addStr + srcHtml.slice(idx + 6);
+  }
+
   function prepareHtml(bundle){
     var html = String(bundle.indexHtml || '');
     var iosMeta = '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" href="./icon.png">';
-    html = html.replace('<head>', '<head>' + iosMeta);
+    html = insertAfterHead(html, iosMeta);
     var mapJson = JSON.stringify({
       'fishing_shader.html': bundle.fishingShaderHtml || '',
       'fishing_webgpu_pc.html': bundle.fishingWebgpuPcHtml || '',
       'Download.html': bundle.downloadHtml || ''
     }).replace(/<\/script>/gi, '<\\/script>');
-    var patchScript = '<script>window.__LOCAL_ASSETS_MAP__=' + mapJson + ';(function(){var origFetch=window.fetch;window.fetch=function(u,o){var s=String(u||"");for(var k in window.__LOCAL_ASSETS_MAP__){if(s.indexOf(k)!==-1&&window.__LOCAL_ASSETS_MAP__[k]){return Promise.resolve(new Response(window.__LOCAL_ASSETS_MAP__[k],{status:200,headers:{"Content-Type":"text/html;charset=utf-8"}}))}}return origFetch.apply(this,arguments)}})();<\/script>';
-    return html.replace('<head>', '<head>' + patchScript);
+    var pwaBridgeCode = 'window.__NOGAMIN_PWA_MODE__=true;(function(){try{var wl=null;var reqWl=function(){if(navigator.wakeLock&&!document.hidden){navigator.wakeLock.request("screen").then(function(l){wl=l;}).catch(function(){});}};document.addEventListener("visibilitychange",reqWl);reqWl();}catch(e){}if(!window.NogaminAndroidBridge){window.NogaminAndroidBridge={vibrate:function(ms){try{if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}},copyText:function(t){try{if(navigator.clipboard)navigator.clipboard.writeText(t);}catch(e){}},shareImageAndText:async function(b64,txt){try{var shareData={text:txt||""};if(b64&&b64.indexOf(",")!==-1&&navigator.canShare){var res=await fetch(b64);var blob=await res.blob();var f=new File([blob],"nogamin_share.png",{type:"image/png"});if(navigator.canShare({files:[f]}))shareData.files=[f];}if(navigator.share)await navigator.share(shareData);}catch(e){}}};}})();';
+    var patchScript = '<script>window.__LOCAL_ASSETS_MAP__=' + mapJson + ';' + pwaBridgeCode + '(function(){var origFetch=window.fetch;window.fetch=function(u,o){var s=String(u||"");for(var k in window.__LOCAL_ASSETS_MAP__){if(s.indexOf(k)!==-1&&window.__LOCAL_ASSETS_MAP__[k]){return Promise.resolve(new Response(window.__LOCAL_ASSETS_MAP__[k],{status:200,headers:{"Content-Type":"text/html;charset=utf-8"}}))}}return origFetch.apply(this,arguments)}})();<\/script>';
+    return insertAfterHead(html, patchScript);
   }
 
   function launchGame(bundle){
@@ -87,23 +94,83 @@
   }
 
   function fetchLatestFromGas(curSig){
-    return fetch(GAS_URL, {
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 18000) : null;
+    var opts = {
       method: 'POST',
       redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       body: JSON.stringify({ fn: 'getLatestAppBundle', args: new Array(curSig || '') })
-    }).then(function(r){ return r.json(); });
+    };
+    if (ctrl) opts.signal = ctrl.signal;
+    return fetch(GAS_URL, opts).then(function(r){
+      if (timer) clearTimeout(timer);
+      return r.json();
+    }).catch(function(e){
+      if (timer) clearTimeout(timer);
+      throw e;
+    });
+  }
+
+  function clearPwaCacheAndReload(){
+    openDb().then(function(db){
+      var tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).clear();
+      tx.oncomplete = function(){
+        window.location.href = window.location.pathname;
+      };
+    }).catch(function(){
+      window.location.href = window.location.pathname;
+    });
+  }
+
+  var holdTimer = null;
+  document.addEventListener('pointerdown', function(){
+    holdTimer = setTimeout(function(){
+      if (stEl) stEl.textContent = '🔄 キャッシュを強制初期化して再起動します...';
+      clearPwaCacheAndReload();
+    }, 5000);
+  });
+  document.addEventListener('pointerup', function(){ if (holdTimer) clearTimeout(holdTimer); });
+  document.addEventListener('pointercancel', function(){ if (holdTimer) clearTimeout(holdTimer); });
+  function isSafeToAutoReloadNow(){
+    try {
+      if ((typeof busy !== 'undefined' && busy) || (typeof isAutoRolling !== 'undefined' && isAutoRolling)) return false;
+      if (document.body && (document.body.classList.contains('story-modal-active') || document.body.classList.contains('high-reach-active'))) return false;
+      if (document.querySelector('#soundRoomModal.open,#fishingModal.open,#pvpArenaModal.open,#raidBattleModal.open,#rtBattleModal.open,#storyBattleModal.open,#arcadePlayPopup.open')) return false;
+      return true;
+    } catch (e) {
+      return true;
+    }
+  }
+
+  if (/[?&]reset=1/.test(window.location.search || '')) {
+    if (stEl) stEl.textContent = '🔄 キャッシュを初期化中...';
+    clearPwaCacheAndReload();
+    return;
   }
 
   dbGet('latest_bundle').then(function(cached){
     if(cached && cached.indexHtml && cached.indexHtml.length > 10000){
       launchGame(cached);
       fetchLatestFromGas(cached.sig || '').then(function(d){
-        if(d && d.ok && d.result && !d.result.unchanged && d.result.indexHtml){
-          dbSet('latest_bundle', d.result);
+        if(d && d.ok && d.result && !d.result.unchanged && d.result.indexHtml && d.result.indexHtml.length > 10000){
+          dbSet('latest_bundle', d.result).then(function(){
+            if (isSafeToAutoReloadNow()) {
+              var banner = document.createElement('div');
+              banner.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:99999;background:rgba(7,6,20,0.95);color:#82f3f0;border:1.5px solid #82f3f0;padding:8px 16px;border-radius:999px;font-size:0.78rem;font-weight:900;box-shadow:0 6px 20px rgba(0,0,0,0.85);white-space:nowrap;';
+              banner.textContent = '✨ 最新データを取得しました！自動再起動します...';
+              if (document.body) document.body.appendChild(banner);
+              setTimeout(function(){ window.location.reload(); }, 650);
+            } else {
+              var m = document.getElementById('forceReloadModal');
+              if (m) m.classList.add('open');
+            }
+          });
         }
       }).catch(function(){});
     } else {
+
       if(stEl) stEl.textContent = '初回ゲームデータをダウンロード中…（数秒かかります）';
       fetchLatestFromGas('').then(function(d){
         if(d && d.ok && d.result && d.result.indexHtml){
@@ -114,7 +181,9 @@
           if(stEl) stEl.textContent = 'データ取得に失敗しました。通信環境を確認して再読み込みしてください。';
         }
       }).catch(function(err){
-        if(stEl) stEl.textContent = '通信エラー: ' + (err && err.message ? err.message : '再読み込みしてください');
+        if(stEl) {
+          stEl.innerHTML = '通信エラー: ' + (err && err.message ? err.message : 'タイムアウトしました') + '<br><button type="button" onclick="location.reload()" style="margin-top:12px;padding:8px 18px;border-radius:999px;border:1.5px solid #82f3f0;background:#1e1b4b;color:#82f3f0;font-weight:900;cursor:pointer;">🔄 再試行する</button>';
+        }
       });
     }
   });
