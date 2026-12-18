@@ -22,5 +22,26 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "サウンドルーム",
+      "short_name": "サウンド",
+      "url": "./index.html?shortcut=soundroom",
+      "icons": [{ "src": "./icon.png", "sizes": "512x512" }]
+    },
+    {
+      "name": "フィッシング",
+      "short_name": "釣り",
+      "url": "./index.html?shortcut=fishing",
+      "icons": [{ "src": "./icon.png", "sizes": "512x512" }]
+    },
+    {
+      "name": "バトルアリーナ",
+      "short_name": "バトル",
+      "url": "./index.html?shortcut=battle",
+      "icons": [{ "src": "./icon.png", "sizes": "512x512" }]
+    }
   ]
 }
+
