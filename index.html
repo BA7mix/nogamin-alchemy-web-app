@@ -1,10 +1,10 @@
 <!-- ============================================================================
 【PWA版 ブートローダー＆OTAキャッシュ制御：index.html（GitHub Pages / iOS・Android PWA専用）】
 ※iOS / iPadOS（iOS 26〜27世代・Safari / ホーム画面PWA）対策仕様：
-  1) viewport は user-scalable=no, viewport-fit=cover で固定し、screen.orientation / orientationchange /
-     visualViewport リサイズ時に再適用して回転後の拡大ズレ・黒帯を防ぐこと。
-  2) IndexedDB はタイムアウト保護（2.5秒/2.0秒/1.5秒）を維持し、iOS WebKit のDBロックで起動停止させないこと。
-  3) navigator.share / MediaSession / WakeLock は非対応環境やキャンセル時に例外を出さないよう保護すること。
+  1) document.write() によるHTML書き換え後の <head> にも必ず <link rel="manifest" href="./manifest.json"> と
+     apple-mobile-web-app-capable を維持し、iOS ホーム画面PWAでの縦固定バグ（orientation: any 喪失）を防ぐこと。
+  2) 回転時は orientationchange / matchMedia('(orientation: landscape)') / resize の3重検知で viewport を再固定すること。
+  3) IndexedDB はタイムアウト保護（2.5秒/2.0秒/1.5秒）を維持し、iOS WebKit のDBロックで起動停止させないこと。
 ============================================================================ -->
 <!doctype html>
 <html lang="ja">
