@@ -5,6 +5,8 @@
      apple-mobile-web-app-capable を維持し、iOS ホーム画面PWAでの縦固定バグ（orientation: any 喪失）を防ぐこと。
   2) 回転時は orientationchange / matchMedia('(orientation: landscape)') / resize の3重検知で viewport を再固定すること。
   3) IndexedDB はタイムアウト保護（2.5秒/2.0秒/1.5秒）を維持し、iOS WebKit のDBロックで起動停止させないこと。
+  4) アップデートリロード時（?_upd= パラメータ付起動時）は IndexedDB の古いキャッシュをスキップして
+     GAS から最新バンドルを即時取得・保存してから起動し、手動2度押しリロードを不要にすること。
 ============================================================================ -->
 <!doctype html>
 <html lang="ja">
@@ -205,9 +207,10 @@
     }).catch(function(){ isSyncingPwaOta = false; });
   };
 
+  var isForceUpdBoot = /[?&]_upd=/.test(window.location.search || '');
   dbGet('latest_bundle').then(function(cached){
     var isBadCache = cached && cached.indexHtml && cached.indexHtml.indexOf('rawreplace') !== -1;
-    if(cached && !isBadCache && cached.indexHtml && cached.indexHtml.length > 10000){
+    if(!isForceUpdBoot && cached && !isBadCache && cached.indexHtml && cached.indexHtml.length > 10000){
       activeBundleSig = String(cached.sig || '');
       isBootloaderScreen = false;
       launchGame(cached);
