@@ -34,25 +34,41 @@
   var DB_NAME = 'nogamin_pwa_cache_v1';
   var STORE = 'bundles';
   var stEl = document.getElementById('st');
+  window.addEventListener('error', function(ev){
+    if (stEl && ev && ev.message) stEl.textContent = '起動エラー: ' + ev.message;
+  });
 
   function openDb(){
     return new Promise(function(resolve, reject){
-      var req = indexedDB.open(DB_NAME, 1);
-      req.onupgradeneeded = function(e){
-        var db = e.target.result;
-        if(!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-      };
-      req.onsuccess = function(e){ resolve(e.target.result); };
-      req.onerror = function(e){ reject(e.target.error); };
+      var done = false;
+      var t = setTimeout(function(){ if(!done){ done = true; reject(new Error('IDB_TIMEOUT')); } }, 2500);
+      try {
+        var req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = function(e){
+          var db = e.target.result;
+          if(!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+        };
+        req.onsuccess = function(e){ if(!done){ done = true; clearTimeout(t); resolve(e.target.result); } };
+        req.onerror = function(e){ if(!done){ done = true; clearTimeout(t); reject(e.target.error); } };
+        req.onblocked = function(){ if(!done){ done = true; clearTimeout(t); reject(new Error('IDB_BLOCKED')); } };
+      } catch (err) {
+        if(!done){ done = true; clearTimeout(t); reject(err); }
+      }
     });
   }
   function dbGet(key){
     return openDb().then(function(db){
       return new Promise(function(resolve){
-        var tx = db.transaction(STORE, 'readonly');
-        var r = tx.objectStore(STORE).get(key);
-        r.onsuccess = function(){ resolve(r.result || null); };
-        r.onerror = function(){ resolve(null); };
+        var done = false;
+        var t = setTimeout(function(){ if(!done){ done = true; resolve(null); } }, 2000);
+        try {
+          var tx = db.transaction(STORE, 'readonly');
+          var r = tx.objectStore(STORE).get(key);
+          r.onsuccess = function(){ if(!done){ done = true; clearTimeout(t); resolve(r.result || null); } };
+          r.onerror = function(){ if(!done){ done = true; clearTimeout(t); resolve(null); } };
+        } catch (e) {
+          if(!done){ done = true; clearTimeout(t); resolve(null); }
+        }
       });
     }).catch(function(){ return null; });
   }
