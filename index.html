@@ -1,3 +1,11 @@
+<!-- ============================================================================
+【PWA版 ブートローダー＆OTAキャッシュ制御：index.html（GitHub Pages / iOS・Android PWA専用）】
+※iOS / iPadOS（iOS 26〜27世代・Safari / ホーム画面PWA）対策仕様：
+  1) viewport は user-scalable=no, viewport-fit=cover で固定し、screen.orientation / orientationchange /
+     visualViewport リサイズ時に再適用して回転後の拡大ズレ・黒帯を防ぐこと。
+  2) IndexedDB はタイムアウト保護（2.5秒/2.0秒/1.5秒）を維持し、iOS WebKit のDBロックで起動停止させないこと。
+  3) navigator.share / MediaSession / WakeLock は非対応環境やキャンセル時に例外を出さないよう保護すること。
+============================================================================ -->
 <!doctype html>
 <html lang="ja">
 <head>
@@ -75,17 +83,25 @@
   function dbSet(key, val){
     return openDb().then(function(db){
       return new Promise(function(resolve){
-        var tx = db.transaction(STORE, 'readwrite');
-        tx.objectStore(STORE).put(val, key);
-        tx.oncomplete = function(){ resolve(true); };
-        tx.onerror = function(){ resolve(false); };
+        var done = false;
+        var t = setTimeout(function(){ if(!done){ done = true; resolve(false); } }, 1500);
+        try {
+          var tx = db.transaction(STORE, 'readwrite');
+          tx.objectStore(STORE).put(val, key);
+          tx.oncomplete = function(){ if(!done){ done = true; clearTimeout(t); resolve(true); } };
+          tx.onerror = function(){ if(!done){ done = true; clearTimeout(t); resolve(false); } };
+        } catch (e) {
+          if(!done){ done = true; clearTimeout(t); resolve(false); }
+        }
       });
     }).catch(function(){ return false; });
   }
+
   function insertAfterHead(srcHtml, addStr){
-    var idx = srcHtml.indexOf('<head>');
-    if (idx < 0) return addStr + srcHtml;
-    return srcHtml.slice(0, idx + 6) + addStr + srcHtml.slice(idx + 6);
+    var m = srcHtml.match(/<head\b[^>]*>/i);
+    if (!m) return addStr + srcHtml;
+    var pos = m.index + m.at(0).length;
+    return srcHtml.slice(0, pos) + addStr + srcHtml.slice(pos);
   }
 
   function prepareHtml(bundle){
@@ -98,21 +114,27 @@
       'fishing_webgpu_pc.html': bundle.fishingWebgpuPcHtml || '',
       'Download.html': bundle.downloadHtml || ''
     }).replace(/<\/script>/gi, '<\\/script>');
-    var pwaGasUrl = 'https://script.google.com/macros/s/AKfycbxbmPrZK023jUlRAZEHBR8r-XPN-aN7xzK5JCaybxSU_aNWW0Kn4qgxLI8dx-TsSdfe/exec';
+    var pwaGasUrl = 'https://google.com';
     var pwaCurSig = String(bundle.sig || '').replace(/"/g, '');
-    var pwaIosFixCode = '(function(){var lockVp=function(){var m=document.getElementById("nogaminViewportMeta");if(m)m.setAttribute("content","width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover");};window.addEventListener("orientationchange",function(){setTimeout(lockVp,60);setTimeout(lockVp,300);},{passive:true});})();';
+    var pwaIosFixCode = '(function(){var lockVp=function(){var m=document.getElementById("nogaminViewportMeta");if(m)m.setAttribute("content","width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover");};window.addEventListener("orientationchange",function(){setTimeout(lockVp,60);setTimeout(lockVp,300);},{passive:true});if(screen&&screen.orientation&&screen.orientation.addEventListener){screen.orientation.addEventListener("change",function(){setTimeout(lockVp,60);setTimeout(lockVp,300);});}})();';
     var pwaSyncFnCode = pwaIosFixCode + 'window.__PWA_ACTIVE_SIG__="' + pwaCurSig + '";window.__pwaSyncLatestOta=function(force){if(window.__pwaSyncBusy)return;window.__pwaSyncBusy=true;fetch("' + pwaGasUrl + '",{method:"POST",redirect:"follow",headers:{"Content-Type":"text/plain;charset=UTF-8"},body:JSON.stringify({fn:"getLatestAppBundle",args:new Array(force?"":window.__PWA_ACTIVE_SIG__)})}).then(function(r){return r.json()}).then(function(d){window.__pwaSyncBusy=false;if(d&&d.ok&&d.result&&!d.result.unchanged&&d.result.indexHtml&&d.result.indexHtml.length>10000){window.__PWA_ACTIVE_SIG__=String(d.result.sig||"");var req=indexedDB.open("nogamin_pwa_cache_v1",1);req.onsuccess=function(e){var db=e.target.result;var tx=db.transaction("bundles","readwrite");tx.objectStore("bundles").put(d.result,"latest_bundle");tx.oncomplete=function(){if(typeof window.promptUnifiedUpdateModal==="function")window.promptUnifiedUpdateModal(null);else{var m=document.getElementById("forceReloadModal");if(m)m.classList.add("open");}};};}}).catch(function(){window.__pwaSyncBusy=false;});};';
-    var pwaBridgeCode = 'window.__NOGAMIN_PWA_MODE__=true;window.__NOGAMIN_OTA_BUNDLE_MODE__=true;' + pwaSyncFnCode + '(function(){try{var wl=null;var reqWl=function(){if(navigator.wakeLock&&!document.hidden){navigator.wakeLock.request("screen").then(function(l){wl=l;}).catch(function(){});}};document.addEventListener("visibilitychange",reqWl);reqWl();}catch(e){}if(!window.NogaminAndroidBridge){var nTimers=[];window.NogaminAndroidBridge={vibrate:function(ms){try{if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}},copyText:function(t){try{if(navigator.clipboard)navigator.clipboard.writeText(t);}catch(e){}},saveBase64File:function(b64,fn){try{var a=document.createElement("a");a.href=b64;a.download=fn||"nogamin.png";a.click();}catch(e){}},forceCheckOta:function(){if(typeof window.__pwaSyncLatestOta==="function")window.__pwaSyncLatestOta(true);},cancelScheduledNotifications:function(){while(nTimers.length)clearTimeout(nTimers.pop());},scheduleNotifications:function(s9,sSt){this.cancelScheduledNotifications();if(typeof Notification==="undefined"||Notification.permission!=="granted")return;if(s9>0)nTimers.push(setTimeout(function(){try{new Notification("🌅 朝9:00 デイリーリセット！",{body:"無料錬成・ログボ・曜日レイドが更新されました！"});}catch(e){}},Math.min(s9*1000,86400000)));if(sSt>0)nTimers.push(setTimeout(function(){try{new Notification("⚡ ストーリースタミナ全回復！",{body:"探索スタミナが100/100に回復しました！"});}catch(e){}},Math.min(sSt*1000,43200000)));},updateSoundRoomMediaNotification:function(act,title,play){try{if(!("mediaSession" in navigator))return;if(!act){navigator.mediaSession.playbackState="none";return;}navigator.mediaSession.metadata=new MediaMetadata({title:title||"NG-808ES",artist:"のがみん ALCHEMY VI",artwork:[{src:"./icon.png",sizes:"512x512",type:"image/png"}]});navigator.mediaSession.playbackState=play?"playing":"paused";var tog=function(){var b=document.getElementById("srPauseResumeBtn")||document.getElementById("srPlayStopBtn");if(b)b.click();};navigator.mediaSession.setActionHandler("play",tog);navigator.mediaSession.setActionHandler("pause",tog);navigator.mediaSession.setActionHandler("previoustrack",function(){document.getElementById("srPrevTrackBtn")?.click();});navigator.mediaSession.setActionHandler("nexttrack",function(){document.getElementById("srNextTrackBtn")?.click();});}catch(e){}},shareImageAndText:async function(b64,txt){try{var shareData={text:txt||""};if(b64&&b64.indexOf(",")!==-1&&navigator.canShare){var res=await fetch(b64);var blob=await res.blob();var f=new File([blob],"nogamin_share.png",{type:"image/png"});if(navigator.canShare({files:[f]}))shareData.files=[f];}if(navigator.share)await navigator.share(shareData);}catch(e){}}};}})();';
+    var pwaBridgeCode = 'window.__NOGAMIN_PWA_MODE__=true;window.__NOGAMIN_OTA_BUNDLE_MODE__=true;' + pwaSyncFnCode + '(function(){try{var wl=null;var reqWl=function(){if(navigator.wakeLock&&!document.hidden){navigator.wakeLock.request("screen").then(function(l){wl=l;}).catch(function(){});}};document.addEventListener("visibilitychange",reqWl);reqWl();}catch(e){}if(!window.NogaminAndroidBridge){var nTimers=new Array();window.NogaminAndroidBridge={vibrate:function(ms){try{if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}},copyText:function(t){try{if(navigator.clipboard)navigator.clipboard.writeText(t);}catch(e){}},saveBase64File:function(b64,fn){try{var a=document.createElement("a");a.href=b64;a.download=fn||"nogamin.png";a.click();}catch(e){}},forceCheckOta:function(){if(typeof window.__pwaSyncLatestOta==="function")window.__pwaSyncLatestOta(true);},cancelScheduledNotifications:function(){while(nTimers.length)clearTimeout(nTimers.pop());},scheduleNotifications:function(s9,sSt){this.cancelScheduledNotifications();if(typeof Notification==="undefined"||Notification.permission!=="granted")return;if(s9>0)nTimers.push(setTimeout(function(){try{new Notification("🌅 朝9:00 デイリーリセット！",{body:"無料錬成・ログボ・曜日レイドが更新されました！"});}catch(e){}},Math.min(s9*1000,86400000)));if(sSt>0)nTimers.push(setTimeout(function(){try{new Notification("⚡ ストーリースタミナ全回復！",{body:"探索スタミナが100/100に回復しました！"});}catch(e){}},Math.min(sSt*1000,43200000)));},updateSoundRoomMediaNotification:function(act,title,play){try{if(!("mediaSession" in navigator))return;if(!act){navigator.mediaSession.playbackState="none";return;}navigator.mediaSession.metadata=new MediaMetadata({title:title||"NG-808ES",artist:"のがみん ALCHEMY VI",artwork:new Array({src:"./icon.png",sizes:"512x512",type:"image/png"})});navigator.mediaSession.playbackState=play?"playing":"paused";var tog=function(){var b=document.getElementById("srPauseResumeBtn")||document.getElementById("srPlayStopBtn");if(b)b.click();};navigator.mediaSession.setActionHandler("play",tog);navigator.mediaSession.setActionHandler("pause",tog);navigator.mediaSession.setActionHandler("previoustrack",function(){var b=document.getElementById("srPrevTrackBtn");if(b)b.click();});navigator.mediaSession.setActionHandler("nexttrack",function(){var b=document.getElementById("srNextTrackBtn");if(b)b.click();});}catch(e){}},shareImageAndText:function(b64,txt){try{var shareData={text:txt||""};if(b64&&b64.indexOf(",")!==-1&&navigator.canShare){fetch(b64).then(function(r){return r.blob();}).then(function(blob){var f=new File(new Array(blob),"nogamin_share.png",{type:"image/png"});if(navigator.canShare({files:new Array(f)}))shareData.files=new Array(f);if(navigator.share)navigator.share(shareData).catch(function(){});}).catch(function(){});return;}if(navigator.share)navigator.share(shareData).catch(function(){});}catch(e){}}};}})();';
+
+ations();if(typeof Notification==="undefined"||Notification.permission!=="granted")return;if(s9>0)nTimers.push(setTimeout(function(){try{new Notification("🌅 朝9:00 デイリーリセット！",{body:"無料錬成・ログボ・曜日レイドが更新されました！"});}catch(e){}},Math.min(s9*1000,86400000)));if(sSt>0)nTimers.push(setTimeout(function(){try{new Notification("⚡ ストーリースタミナ全回復！",{body:"探索スタミナが100/100に回復しました！"});}catch(e){}},Math.min(sSt*1000,43200000)));},updateSoundRoomMediaNotification:function(act,title,play){try{if(!("mediaSession" in navigator))return;if(!act){navigator.mediaSession.playbackState="none";return;}navigator.mediaSession.metadata=new MediaMetadata({title:title||"NG-808ES",artist:"のがみん ALCHEMY VI",artwork:new Array({src:"./icon.png",sizes:"512x512",type:"image/png"})});navigator.mediaSession.playbackState=play?"playing":"paused";var tog=function(){var b=document.getElementById("srPauseResumeBtn")||document.getElementById("srPlayStopBtn");if(b)b.click();};navigator.mediaSession.setActionHandler("play",tog);navigator.mediaSession.setActionHandler("pause",tog);navigator.mediaSession.setActionHandler("previoustrack",function(){var b=document.getElementById("srPrevTrackBtn");if(b)b.click();});navigator.mediaSession.setActionHandler("nexttrack",function(){var b=document.getElementById("srNextTrackBtn");if(b)b.click();});}catch(e){}},shareImageAndText:function(b64,txt){try{var shareData={text:txt||""};if(b64&&b64.indexOf(",")!==-1&&navigator.canShare){fetch(b64).then(function(r){return r.blob();}).then(function(blob){var f=new File(new Array(blob),"nogamin_share.png",{type:"image/png"});if(navigator.canShare({files:new Array(f)}))shareData.files=new Array(f);if(navigator.share)navigator.share(shareData);});return;}if(navigator.share)navigator.share(shareData);}catch(e){}}};}})();';
 
     var patchScript = '<script>window.__LOCAL_ASSETS_MAP__=' + mapJson + ';' + pwaBridgeCode + '(function(){var origFetch=window.fetch;window.fetch=function(u,o){var s=String(u||"");for(var k in window.__LOCAL_ASSETS_MAP__){if(s.indexOf(k)!==-1&&window.__LOCAL_ASSETS_MAP__[k]){return Promise.resolve(new Response(window.__LOCAL_ASSETS_MAP__[k],{status:200,headers:{"Content-Type":"text/html;charset=utf-8"}}))}}return origFetch.apply(this,arguments)}})();<\/script>';
     return insertAfterHead(html, patchScript);
   }
 
   function launchGame(bundle){
-    var finalHtml = prepareHtml(bundle);
-    document.open();
-    document.write(finalHtml);
-    document.close();
+    try {
+      var finalHtml = prepareHtml(bundle);
+      document.open();
+      document.write(finalHtml);
+      document.close();
+    } catch (e) {
+      if (stEl) stEl.textContent = '起動エラー: ' + (e && e.message ? e.message : e);
+    }
   }
 
   function fetchLatestFromGas(curSig){
@@ -187,7 +209,8 @@
   };
 
   dbGet('latest_bundle').then(function(cached){
-    if(cached && cached.indexHtml && cached.indexHtml.length > 10000){
+    var isBadCache = cached && cached.indexHtml && cached.indexHtml.indexOf('rawreplace') !== -1;
+    if(cached && !isBadCache && cached.indexHtml && cached.indexHtml.length > 10000){
       activeBundleSig = String(cached.sig || '');
       isBootloaderScreen = false;
       launchGame(cached);
