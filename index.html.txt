@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="のがみんVI">
+  <meta name="theme-color" content="#070614">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icon.png">
+  <title>のがみん ALCHEMY VI</title>
+  <style>
+    html,body{margin:0;padding:0;width:100%;height:100%;background:#070614;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;overflow:hidden}
+    .box{text-align:center;padding:24px;max-width:340px}
+    .logo{width:96px;height:96px;border-radius:22px;box-shadow:0 0 28px rgba(253,224,71,.35);margin-bottom:16px}
+    .ttl{font-weight:900;font-size:1.1rem;letter-spacing:.08em;color:#fde047;margin-bottom:8px}
+    .msg{font-size:.82rem;color:#cbd5e1;line-height:1.6}
+    .bar{width:200px;height:6px;background:#1e1b4b;border-radius:999px;margin:16px auto 0;overflow:hidden}
+    .fill{width:45%;height:100%;background:linear-gradient(90deg,#00ffcc,#fde047,#ff2a85);animation:mv 1.1s infinite ease-in-out}
+    @keyframes mv{0%{transform:translateX(-100%)}100%{transform:translateX(240%)}}
+  </style>
+</head>
+<body>
+  <div class="box">
+    <img class="logo" src="./icon.png" alt="">
+    <div class="ttl">のがみん ALCHEMY VI</div>
+    <div class="msg" id="st">魔導錬成システムを起動中…</div>
+    <div class="bar"><div class="fill"></div></div>
+  </div>
+<script>
+(function(){
+  var GAS_URL = 'https://script.google.com/macros/s/AKfycbxbmPrZK023jUlRAZEHBR8r-XPN-aN7xzK5JCaybxSU_aNWW0Kn4qgxLI8dx-TsSdfe/exec';
+  var DB_NAME = 'nogamin_pwa_cache_v1';
+  var STORE = 'bundles';
+  var stEl = document.getElementById('st');
+  window.addEventListener('error', function(ev){
+    if (stEl && ev && ev.message) stEl.textContent = '起動エラー: ' + ev.message;
+  });
+
+  function openDb(){
+    return new Promise(function(resolve, reject){
+      var done = false;
+      var t = setTimeout(function(){ if(!done){ done = true; reject(new Error('IDB_TIMEOUT')); } }, 2500);
+      try {
+        var req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = function(e){
+          var db = e.target.result;
+          if(!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+        };
+        req.onsuccess = function(e){ if(!done){ done = true; clearTimeout(t); resolve(e.target.result); } };
+        req.onerror = function(e){ if(!done){ done = true; clearTimeout(t); reject(e.target.error); } };
+        req.onblocked = function(){ if(!done){ done = true; clearTimeout(t); reject(new Error('IDB_BLOCKED')); } };
+      } catch (err) {
+        if(!done){ done = true; clearTimeout(t); reject(err); }
+      }
+    });
+  }
+  function dbGet(key){
+    return openDb().then(function(db){
+      return new Promise(function(resolve){
+        var done = false;
+        var t = setTimeout(function(){ if(!done){ done = true; resolve(null); } }, 2000);
+        try {
+          var tx = db.transaction(STORE, 'readonly');
+          var r = tx.objectStore(STORE).get(key);
+          r.onsuccess = function(){ if(!done){ done = true; clearTimeout(t); resolve(r.result || null); } };
+          r.onerror = function(){ if(!done){ done = true; clearTimeout(t); resolve(null); } };
+        } catch (e) {
+          if(!done){ done = true; clearTimeout(t); resolve(null); }
+        }
+      });
+    }).catch(function(){ return null; });
+  }
+  function dbSet(key, val){
+    return openDb().then(function(db){
+      return new Promise(function(resolve){
+        var done = false;
+        var t = setTimeout(function(){ if(!done){ done = true; resolve(false); } }, 1500);
+        try {
+          var tx = db.transaction(STORE, 'readwrite');
+          tx.objectStore(STORE).put(val, key);
+          tx.oncomplete = function(){ if(!done){ done = true; clearTimeout(t); resolve(true); } };
+          tx.onerror = function(){ if(!done){ done = true; clearTimeout(t); resolve(false); } };
+        } catch (e) {
+          if(!done){ done = true; clearTimeout(t); resolve(false); }
+        }
+      });
+    }).catch(function(){ return false; });
+  }
+  function insertAfterHead(srcHtml, addStr){
+    var idx = srcHtml.indexOf('<head>');
+    if (idx < 0) return addStr + srcHtml;
+    return srcHtml.slice(0, idx + 6) + addStr + srcHtml.slice(idx + 6);
+  }
+
+  function prepareHtml(bundle){
+    var html = String(bundle.indexHtml || '').replace(/<meta[^>]*name=["']viewport["'][^>]*>/gi, '');
+    var vpContent = 'width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
+    var iosMeta = '<meta name="viewport" id="nogaminViewportMeta" content="' + vpContent + '"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" href="./icon.png">';
+    html = insertAfterHead(html, iosMeta);
+    var mapJson = JSON.stringify({
+      'fishing_shader.html': bundle.fishingShaderHtml || '',
+      'fishing_webgpu_pc.html': bundle.fishingWebgpuPcHtml || '',
+      'Download.html': bundle.downloadHtml || ''
+    }).replace(/<\/script>/gi, '<\\/script>');
+    var pwaGasUrl = 'https://script.google.com/macros/s/AKfycbxbmPrZK023jUlRAZEHBR8r-XPN-aN7xzK5JCaybxSU_aNWW0Kn4qgxLI8dx-TsSdfe/exec';
+    var pwaCurSig = String(bundle.sig || '').replace(/"/g, '');
+    var pwaIosFixCode = '(function(){var lockVp=function(){var m=document.getElementById("nogaminViewportMeta");if(m)m.setAttribute("content","width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover");};window.addEventListener("orientationchange",function(){setTimeout(lockVp,60);setTimeout(lockVp,300);},{passive:true});})();';
+    var pwaSyncFnCode = pwaIosFixCode + 'window.__PWA_ACTIVE_SIG__="' + pwaCurSig + '";window.__pwaSyncLatestOta=function(force){if(window.__pwaSyncBusy)return;window.__pwaSyncBusy=true;fetch("' + pwaGasUrl + '",{method:"POST",redirect:"follow",headers:{"Content-Type":"text/plain;charset=UTF-8"},body:JSON.stringify({fn:"getLatestAppBundle",args:new Array(force?"":window.__PWA_ACTIVE_SIG__)})}).then(function(r){return r.json()}).then(function(d){window.__pwaSyncBusy=false;if(d&&d.ok&&d.result&&!d.result.unchanged&&d.result.indexHtml&&d.result.indexHtml.length>10000){window.__PWA_ACTIVE_SIG__=String(d.result.sig||"");var req=indexedDB.open("nogamin_pwa_cache_v1",1);req.onsuccess=function(e){var db=e.target.result;var tx=db.transaction("bundles","readwrite");tx.objectStore("bundles").put(d.result,"latest_bundle");tx.oncomplete=function(){if(typeof window.promptUnifiedUpdateModal==="function")window.promptUnifiedUpdateModal(null);else{var m=document.getElementById("forceReloadModal");if(m)m.classList.add("open");}};};}}).catch(function(){window.__pwaSyncBusy=false;});};';
+    var pwaBridgeCode = 'window.__NOGAMIN_PWA_MODE__=true;window.__NOGAMIN_OTA_BUNDLE_MODE__=true;' + pwaSyncFnCode + '(function(){try{var wl=null;var reqWl=function(){if(navigator.wakeLock&&!document.hidden){navigator.wakeLock.request("screen").then(function(l){wl=l;}).catch(function(){});}};document.addEventListener("visibilitychange",reqWl);reqWl();}catch(e){}if(!window.NogaminAndroidBridge){var nTimers=new Array();window.NogaminAndroidBridge={vibrate:function(ms){try{if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}},copyText:function(t){try{if(navigator.clipboard)navigator.clipboard.writeText(t);}catch(e){}},saveBase64File:function(b64,fn){try{var a=document.createElement("a");a.href=b64;a.download=fn||"nogamin.png";a.click();}catch(e){}},forceCheckOta:function(){if(typeof window.__pwaSyncLatestOta==="function")window.__pwaSyncLatestOta(true);},cancelScheduledNotifications:function(){while(nTimers.length)clearTimeout(nTimers.pop());},scheduleNotifications:function(s9,sSt){this.cancelScheduledNotifications();if(typeof Notification==="undefined"||Notification.permission!=="granted")return;if(s9>0)nTimers.push(setTimeout(function(){try{new Notification("🌅 朝9:00 デイリーリセット！",{body:"無料錬成・ログボ・曜日レイドが更新されました！"});}catch(e){}},Math.min(s9*1000,86400000)));if(sSt>0)nTimers.push(setTimeout(function(){try{new Notification("⚡ ストーリースタミナ全回復！",{body:"探索スタミナが100/100に回復しました！"});}catch(e){}},Math.min(sSt*1000,43200000)));},updateSoundRoomMediaNotification:function(act,title,play){try{if(!("mediaSession" in navigator))return;if(!act){navigator.mediaSession.playbackState="none";return;}navigator.mediaSession.metadata=new MediaMetadata({title:title||"NG-808ES",artist:"のがみん ALCHEMY VI",artwork:new Array({src:"./icon.png",sizes:"512x512",type:"image/png"})});navigator.mediaSession.playbackState=play?"playing":"paused";var tog=function(){var b=document.getElementById("srPauseResumeBtn")||document.getElementById("srPlayStopBtn");if(b)b.click();};navigator.mediaSession.setActionHandler("play",tog);navigator.mediaSession.setActionHandler("pause",tog);navigator.mediaSession.setActionHandler("previoustrack",function(){var b=document.getElementById("srPrevTrackBtn");if(b)b.click();});navigator.mediaSession.setActionHandler("nexttrack",function(){var b=document.getElementById("srNextTrackBtn");if(b)b.click();});}catch(e){}},shareImageAndText:function(b64,txt){try{var shareData={text:txt||""};if(b64&&b64.indexOf(",")!==-1&&navigator.canShare){fetch(b64).then(function(r){return r.blob();}).then(function(blob){var f=new File(new Array(blob),"nogamin_share.png",{type:"image/png"});if(navigator.canShare({files:new Array(f)}))shareData.files=new Array(f);if(navigator.share)navigator.share(shareData);});return;}if(navigator.share)navigator.share(shareData);}catch(e){}}};}})();';
+
+    var patchScript = '<script>window.__LOCAL_ASSETS_MAP__=' + mapJson + ';' + pwaBridgeCode + '(function(){var origFetch=window.fetch;window.fetch=function(u,o){var s=String(u||"");for(var k in window.__LOCAL_ASSETS_MAP__){if(s.indexOf(k)!==-1&&window.__LOCAL_ASSETS_MAP__[k]){return Promise.resolve(new Response(window.__LOCAL_ASSETS_MAP__[k],{status:200,headers:{"Content-Type":"text/html;charset=utf-8"}}))}}return origFetch.apply(this,arguments)}})();<\/script>';
+    return insertAfterHead(html, patchScript);
+  }
+
+  function launchGame(bundle){
+    try {
+      var finalHtml = prepareHtml(bundle);
+      document.open();
+      document.write(finalHtml);
+      document.close();
+    } catch (e) {
+      if (stEl) stEl.textContent = '起動エラー: ' + (e && e.message ? e.message : e);
+    }
+  }
+
+  function fetchLatestFromGas(curSig){
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 18000) : null;
+    var opts = {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({ fn: 'getLatestAppBundle', args: new Array(curSig || '') })
+    };
+    if (ctrl) opts.signal = ctrl.signal;
+    return fetch(GAS_URL, opts).then(function(r){
+      if (timer) clearTimeout(timer);
+      return r.json();
+    }).catch(function(e){
+      if (timer) clearTimeout(timer);
+      throw e;
+    });
+  }
+
+  function clearPwaCacheAndReload(){
+    openDb().then(function(db){
+      var tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).clear();
+      tx.oncomplete = function(){
+        window.location.href = window.location.pathname;
+      };
+    }).catch(function(){
+      window.location.href = window.location.pathname;
+    });
+  }
+
+  var isBootloaderScreen = true;
+  var holdTimer = null;
+  document.addEventListener('pointerdown', function(){
+    if (!isBootloaderScreen) return;
+    holdTimer = setTimeout(function(){
+      if (!isBootloaderScreen) return;
+      if (stEl) stEl.textContent = '🔄 キャッシュを強制初期化して再起動します...';
+      clearPwaCacheAndReload();
+    }, 5000);
+  });
+  document.addEventListener('pointerup', function(){ if (holdTimer) clearTimeout(holdTimer); });
+  document.addEventListener('pointercancel', function(){ if (holdTimer) clearTimeout(holdTimer); });
+
+  if (/[?&]reset=1/.test(window.location.search || '')) {
+    if (stEl) stEl.textContent = '🔄 キャッシュを初期化中...';
+    clearPwaCacheAndReload();
+    return;
+  }
+
+  var activeBundleSig = '';
+  var isSyncingPwaOta = false;
+  window.__pwaSyncLatestOta = function(forceBypassSig){
+    if (isSyncingPwaOta) return;
+    isSyncingPwaOta = true;
+    fetchLatestFromGas(forceBypassSig ? '' : activeBundleSig).then(function(d){
+      isSyncingPwaOta = false;
+      if(d && d.ok && d.result && !d.result.unchanged && d.result.indexHtml && d.result.indexHtml.length > 10000){
+        activeBundleSig = String(d.result.sig || '');
+        dbSet('latest_bundle', d.result).then(function(){
+          if (typeof window.promptUnifiedUpdateModal === 'function') {
+            window.promptUnifiedUpdateModal(null);
+          } else {
+            var m = document.getElementById('forceReloadModal');
+            if (m) m.classList.add('open');
+          }
+        });
+      }
+    }).catch(function(){ isSyncingPwaOta = false; });
+  };
+
+  dbGet('latest_bundle').then(function(cached){
+    var isBadCache = cached && cached.indexHtml && cached.indexHtml.indexOf('rawreplace') !== -1;
+    if(cached && !isBadCache && cached.indexHtml && cached.indexHtml.length > 10000){
+      activeBundleSig = String(cached.sig || '');
+      isBootloaderScreen = false;
+      launchGame(cached);
+      window.__pwaSyncLatestOta(false);
+    } else {
+
+      if(stEl) stEl.textContent = '初回ゲームデータをダウンロード中…（数秒かかります）';
+      fetchLatestFromGas('').then(function(d){
+        if(d && d.ok && d.result && d.result.indexHtml){
+          activeBundleSig = String(d.result.sig || '');
+          dbSet('latest_bundle', d.result).then(function(){
+            isBootloaderScreen = false;
+            launchGame(d.result);
+          });
+        } else {
+          if(stEl) stEl.textContent = 'データ取得に失敗しました。通信環境を確認して再読み込みしてください。';
+        }
+      }).catch(function(err){
+        if(stEl) {
+          stEl.innerHTML = '通信エラー: ' + (err && err.message ? err.message : 'タイムアウトしました') + '<br><button type="button" onclick="location.reload()" style="margin-top:12px;padding:8px 18px;border-radius:999px;border:1.5px solid #82f3f0;background:#1e1b4b;color:#82f3f0;font-weight:900;cursor:pointer;">🔄 再試行する</button>';
+        }
+      });
+    }
+  });
+})();
+</script>
+</body>
+</html>
